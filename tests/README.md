@@ -11,6 +11,8 @@ Las pruebas verifican estructura y consistencia. No hacen una aprobación autom�
 - La comparación mensual no divide por cero y conserva conteos nulos o cero.
 - El repositorio no incluye archivos locales de contexto, configuración MCP, checkpoints o script de apagado.
 - No hay patrones visibles de token privado ni credenciales.
+- Existe un ZIP descargable que contiene únicamente el índice y las seis soluciones.
+- El ZIP no contiene PDF, scripts, contexto ni patrones de token.
 
 ## Ejecutar
 

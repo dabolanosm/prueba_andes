@@ -1,54 +1,63 @@
-# Prueba técnica — Diseño de datos en GCP
+# Prueba técnica — Ingeniería y arquitectura de datos en GCP
 
-Entrega organizada para leer, entender y sostener en una entrevista.
+## Cómo usar esta entrega
 
-## Inicio
+Primero revisa este README para tener una visión completa. Después entra a la carpeta de cada ejercicio y estudia su solución completa en el mismo orden que el PDF.
 
-Empieza aquí: [START.md](START.md).
+| Punto | Tema | Puntos | Entregable |
+|---:|---|---:|---|
+| 1 | Diseño de arquitectura de datos | 20 | [entregable/01-arquitectura/README.md](entregable/01-arquitectura/README.md) |
+| 2 | Diseño de pipeline de datos | 25 | [entregable/02-pipeline/README.md](entregable/02-pipeline/README.md) |
+| 3 | SQL y modelado analítico | 20 | [entregable/03-sql-modelado/README.md](entregable/03-sql-modelado/README.md) |
+| 4 | Optimización en BigQuery | 15 | [entregable/04-bigquery/README.md](entregable/04-bigquery/README.md) |
+| 5 | Automatización y DevOps de datos | 10 | [entregable/05-devops/README.md](entregable/05-devops/README.md) |
+| 6 | Caso analítico | 10 | [entregable/06-caso-analitico/README.md](entregable/06-caso-analitico/README.md) |
 
-Entregable único: [entregable/README.md](entregable/README.md).
+La carpeta completa y lista para descargar estará en [entregable/README.md](entregable/README.md).
 
-## Ejercicios resueltos
+## Respuestas completas
 
-### Resumen de todas las respuestas
+### Ejercicio 1 — Diseño de Arquitectura de Datos
 
-1. **Arquitectura:** Cloud Storage recibe datos, Eventarc/Workflows detectan y coordinan, Cloud Run o Dataflow transforma según necesidad y BigQuery guarda staging/curated. La seguridad aplica IAM mínimo, Secret Manager, cifrado, auditoría y clasificación.
-2. **Pipeline:** el archivo llega a Cloud Storage, se valida esquema y filas, se separan errores en cuarentena, se deduplica con una clave aprobada y se carga con `MERGE` idempotente.
-3. **SQL:** Empresa A factura 750.000 y Empresa B factura 800.000; Empresa B tiene la mayor facturación. El modelo usa `FactFactura`, `DimCliente`, `DimFecha`, `DimServicio` y `DimSede` opcional.
-4. **BigQuery:** revisar jobs, bytes, duración, plan y patrones. Particionar por fecha con filtros frecuentes; clusterizar por columnas de filtro/agrupación; usar vistas materializadas para agregaciones repetidas y vistas lógicas para abstracción/acceso.
-5. **DevOps:** separar proyectos/datasets por DEV, QA y PROD; versionar con Git, ejecutar CI y promoción controlada con Cloud Build/GitHub Actions, Terraform y Dataform; guardar secretos en Secret Manager.
-6. **Caso analítico:** una fila por examen realizado en `FactExamenOcupacional`, dimensiones de fecha, cliente y sede. Incluir solo estados realizados, cargar diariamente de forma incremental e idempotente y comparar contra el mes anterior sin dividir por cero.
+La arquitectura propuesta separa tres responsabilidades: recepción, transformación y consumo. Cloud Storage conserva el dato original en `landing/raw`; Eventarc y Workflows detectan y coordinan cada lote; Cloud Run Job procesa los volúmenes descritos y Dataflow entra como opción para streaming o procesamiento distribuido. BigQuery organiza staging, datos conformados y capas analíticas; Looker consume los marts. Pub/Sub, Datastream y Cloud Composer solo se incorporan si el flujo real lo exige.
 
-### Ejercicio 1 — Arquitectura de datos
+La escalabilidad viene de mantener almacenamiento y cómputo separados y de permitir que los jobs crezcan por lote. La seguridad aplica IAM mínimo, identidades separadas, cifrado, Secret Manager, clasificación, auditoría y restricciones adicionales para datos clínicos. La disponibilidad se garantiza guardando el original, haciendo reprocesos idempotentes, aplicando reintentos limitados y definiendo RPO/RTO. El gobierno se logra con propietarios, catálogo, linaje, glosario, retención y controles de acceso.
 
-- [Abrir solución](entregable/01-arquitectura/README.md)
-- Diseño GCP, diagrama, flujo, escalabilidad, seguridad, disponibilidad y gobierno.
+### Ejercicio 2 — Diseño de Pipeline de Datos
 
-### Ejercicio 2 — Pipeline de datos
+El archivo diario llegará a Cloud Storage y Eventarc activará Workflows. El job validará el esquema y las cuatro columnas esperadas, estandarizará fecha, cliente, servicio y valor, separará filas inválidas en cuarentena y registrará cada lote. Las filas válidas pasarán a staging y un `MERGE` las incorporará a la tabla curated.
 
-- [Abrir solución](entregable/02-pipeline/README.md)
-- Recepción automática, calidad, duplicados, estandarización, almacenamiento, errores y monitoreo.
+No existe `FacturaID` en el archivo, así que no se puede deduplicar correctamente con solo fecha, cliente, servicio y valor: esas combinaciones pueden repetirse en facturas legítimas. Primero se requiere una clave acordada con la fuente. Los errores se clasificarán por regla, los reintentos serán transitorios y limitados, y el reproceso leerá el archivo original para mantener la carga idempotente.
 
-### Ejercicio 3 — SQL y modelado analítico
+### Ejercicio 3 — SQL y Modelado Analítico
 
-- [Abrir solución](entregable/03-sql-modelado/README.md)
-- Consultas solicitadas, resultados de ejemplo y modelo dimensional.
+La facturación total queda así:
+
+| Cliente | Facturación total |
+|---|---:|
+| Empresa B | 800.000 |
+| Empresa A | 750.000 |
+
+Empresa A suma `500.000 + 250.000 = 750.000`; Empresa B suma `800.000`. El modelo dimensional propone `FactFactura` como tabla de hechos y `DimCliente`, `DimFecha`, `DimServicio` y `DimSede` como dimensiones. Cada fila de hecho representa el grano acordado —línea o factura completa— y contiene las medidas y claves.
 
 ### Ejercicio 4 — Optimización en BigQuery
 
-- [Abrir solución](entregable/04-bigquery/README.md)
-- Diagnóstico inicial, partición, clustering, vistas, vistas materializadas y costos.
+Primero mediría consulta, bytes procesados, duración, slot-ms, plan de ejecución y patrones de acceso. Después optimizaría la selección de columnas y los filtros antes de unir. Para una tabla de 500 millones de registros, partiría por una columna de fecha si las consultas frecuentes excluyen periodos. Añadiría clustering por filtros o agrupaciones frecuentes y crearía agregados o vistas materializadas solo para cálculos repetidos y medibles.
 
-### Ejercicio 5 — Automatización y DevOps
+Las vistas lógicas sirven para centralizar lógica y controlar acceso; no son caché por sí mismas. El diseño se valida midiendo bytes, duración y costo antes y después.
 
-- [Abrir solución](entregable/05-devops/README.md)
-- DEV/QA/PROD, versionamiento, CI/CD, parámetros y secretos.
+### Ejercicio 5 — Automatización y DevOps de Datos
 
-### Ejercicio 6 — Caso analítico
+Separaría DEV, QA y PROD en proyectos o datasets diferentes, con datos sintéticos o enmascarados en ambientes inferiores. Versionaría SQL, código, esquemas, pruebas e infraestructura en Git. Las ramas cortas pasarían por revisión, CI y despliegue DEV; QA validaría integración y contrato; PROD recibiría una promoción aprobada del mismo artefacto.
 
-- [Abrir solución](entregable/06-caso-analitico/README.md)
-- Modelo de exámenes, reglas, actualización diaria y calidad.
+Cloud Build o GitHub Actions ejecutarían CI/CD, Terraform administraría infraestructura, Dataform manejaría SQL en BigQuery y Artifact Registry conservaría artefactos. Los parámetros irían en configuración por ambiente y los secretos en Secret Manager, preferiblemente mediante identidades administradas.
 
-## Preguntas de sustentación
+### Ejercicio 6 — Caso Analítico
 
-Cada README de ejercicio incluye una explicación breve y defendible. El objetivo no es memorizar nombres de servicios. Es explicar qué problema resuelve cada decisión y qué alternativa se descartó.
+El indicador usa `FactExamenOcupacional` con una fila por examen realizado. Las dimensiones necesarias son fecha, cliente y sede; el tipo de examen puede añadirse si el negocio lo necesita. Se cuenta solo estado `REALIZADO`, se usa una clave única de examen y se toma la fecha efectiva.
+
+La actualización será diaria e incremental, idempotente y con reproceso de una ventana para correcciones tardías. La calidad verificará IDs, estados, fechas, llaves y reconciliación con la fuente. El crecimiento se calcula contra el mes anterior por cliente y sede; si el mes anterior falta o vale cero, el resultado será `NULL`, no una división indefinida.
+
+## Contenido privado excluido
+
+No se publica el PDF original, el historial de contexto, archivos MCP, configuraciones locales, scripts de apagado ni información personal. Los archivos de contexto quedan fuera del repositorio gracias a `.gitignore`.

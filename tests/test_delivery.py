@@ -2,6 +2,7 @@ import math
 import re
 import sqlite3
 import unittest
+import zipfile
 from pathlib import Path
 
 
@@ -117,6 +118,38 @@ class RepositorySafetyTests(unittest.TestCase):
             except (UnicodeDecodeError, OSError):
                 continue
             self.assertIsNone(token_pattern.search(content), f"Token privado detectado en {file.relative_to(ROOT)}")
+
+    def test_personal_start_and_context_are_not_published(self):
+        self.assertFalse((ROOT / "START.md").exists())
+        forbidden_dirs = ["docs", "scripts", "continuation-checkpoints", ".vscode"]
+        for name in forbidden_dirs:
+            self.assertFalse((ROOT / name).exists(), f"No debe publicarse el directorio local {name}")
+        self.assertFalse((ROOT / ".mcp.json").exists())
+        self.assertFalse((ROOT / "plan_ataque_prueba_tecnica_gcp.md").exists())
+        self.assertFalse((ROOT / "respuesta_prueba_tecnica_gcp.md").exists())
+
+
+class DownloadPackageTests(unittest.TestCase):
+    def test_download_zip_contains_only_the_six_readmes_and_index(self):
+        package = ROOT / "entregable" / "prueba-tecnica-gcp.zip"
+        self.assertTrue(package.is_file(), f"No existe el paquete descargable: {package}")
+        with zipfile.ZipFile(package, "r") as archive:
+            names = set(archive.namelist())
+            expected = {
+                "entregable/README.md",
+                "entregable/01-arquitectura/README.md",
+                "entregable/02-pipeline/README.md",
+                "entregable/03-sql-modelado/README.md",
+                "entregable/04-bigquery/README.md",
+                "entregable/05-devops/README.md",
+                "entregable/06-caso-analitico/README.md",
+            }
+            self.assertEqual(names, expected)
+
+            for name in names:
+                content = archive.read(name).decode("utf-8")
+                self.assertNotIn("ghp_", content)
+                self.assertNotRegex(content.lower(), r"<[^>]*script")
 
 
 if __name__ == "__main__":

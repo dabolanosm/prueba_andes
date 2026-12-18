@@ -17,3 +17,8 @@ venv/
 .env.*
 *.pem
 *.key
+START.md
+.github/
+continuation-checkpoints/
+checkpoint/
+*.log
