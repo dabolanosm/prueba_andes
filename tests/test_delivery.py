@@ -1,0 +1,123 @@
+import math
+import re
+import sqlite3
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DELIVERY = ROOT / "entregable"
+
+
+class DeliveryStructureTests(unittest.TestCase):
+    def test_six_exercise_folders_exist(self):
+        expected = [
+            "01-arquitectura",
+            "02-pipeline",
+            "03-sql-modelado",
+            "04-bigquery",
+            "05-devops",
+            "06-caso-analitico",
+        ]
+        self.assertEqual(
+            sorted(path.name for path in DELIVERY.iterdir() if path.is_dir()),
+            sorted(expected),
+        )
+        for folder in expected:
+            readme = DELIVERY / folder / "README.md"
+            self.assertTrue(readme.is_file(), f"Falta {readme}")
+
+    def test_pdf_section_blocks_are_present(self):
+        checks = {
+            "01-arquitectura": ["## Situación", "## Actividades", "## Escalabilidad", "## Seguridad", "## Disponibilidad", "## Gobierno de datos"],
+            "02-pipeline": ["## Arquitectura propuesta", "## Herramientas GCP utilizadas", "## Flujo de procesamiento", "## Manejo de errores", "## Monitoreo"],
+            "03-sql-modelado": ["## Consulta 1", "## Consulta 2", "## Modelo dimensional", "## Hechos y dimensiones"],
+            "04-bigquery": ["## Qué revisaría inicialmente", "## Cómo optimizaría la tabla", "## Cuándo usar particionamiento", "## Cuándo usar clustering", "## Cuándo usar tablas materializadas", "## Cuándo usar vistas"],
+            "05-devops": ["## Gestión de ambientes", "## Versionamiento", "## CI/CD en GCP", "## Parámetros", "## Secretos"],
+            "06-caso-analitico": ["## Modelo de datos", "## Reglas de negocio", "## Automatización diaria", "## Calidad del indicador"],
+        }
+        for folder, headings in checks.items():
+            text = (DELIVERY / folder / "README.md").read_text(encoding="utf-8")
+            for heading in headings:
+                with self.subTest(folder=folder, heading=heading):
+                    self.assertIn(heading, text)
+
+    def test_local_markdown_links_resolve(self):
+        broken = []
+        for markdown in ROOT.rglob("*.md"):
+            if ".git" in markdown.parts or "continuation-checkpoints" in markdown.parts:
+                continue
+            for match in re.finditer(r"\[[^\]]+\]\(([^)#]+(?:#[^)]*)?)\)", markdown.read_text(encoding="utf-8")):
+                target = match.group(1).split("#", 1)[0]
+                if not target or re.match(r"https?://", target):
+                    continue
+                target_path = (markdown.parent / target.replace("/", "\\")).resolve()
+                if not target_path.exists():
+                    broken.append(f"{markdown.relative_to(ROOT)} -> {target}")
+        self.assertEqual(broken, [], "Hay enlaces Markdown rotos:\n" + "\n".join(broken))
+
+
+class SqlAndGrowthTests(unittest.TestCase):
+    def test_customer_totals_from_sample_rows(self):
+        connection = sqlite3.connect(":memory:")
+        connection.executescript(
+            """
+            CREATE TABLE Clientes (ClienteID INTEGER PRIMARY KEY, Nombre TEXT);
+            CREATE TABLE Facturacion (FacturaID INTEGER PRIMARY KEY, ClienteID INTEGER, Valor INTEGER);
+            INSERT INTO Clientes VALUES (1, 'Empresa A'), (2, 'Empresa B');
+            INSERT INTO Facturacion VALUES (100, 1, 500000), (101, 1, 250000), (102, 2, 800000);
+            """
+        )
+        rows = connection.execute(
+            """
+            SELECT c.ClienteID, c.Nombre, COALESCE(SUM(f.Valor), 0)
+            FROM Clientes c
+            LEFT JOIN Facturacion f ON f.ClienteID = c.ClienteID
+            GROUP BY c.ClienteID, c.Nombre
+            ORDER BY 3 DESC
+            """
+        ).fetchall()
+        connection.close()
+
+        self.assertEqual(rows, [(2, "Empresa B", 800000), (1, "Empresa A", 750000)])
+
+    def test_growth_rejects_zero_and_missing_previous_month(self):
+        def growth(current, previous):
+            if previous is None or previous == 0:
+                return None
+            return 100 * (current - previous) / previous
+
+        self.assertEqual(growth(120, 100), 20.0)
+        self.assertIsNone(growth(120, None))
+        self.assertIsNone(growth(120, 0))
+
+
+class RepositorySafetyTests(unittest.TestCase):
+    def test_context_and_shutdown_files_are_not_deliverable(self):
+        forbidden_files = {".mcp.json", "plan_ataque_prueba_tecnica_gcp.md", "respuesta_prueba_tecnica_gcp.md"}
+        for name in forbidden_files:
+            self.assertFalse((DELIVERY / name).exists())
+
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        for entry in ["docs/", "scripts/", "continuation-checkpoints/", ".mcp.json", ".vscode/", "plan_ataque_prueba_tecnica_gcp.md", "respuesta_prueba_tecnica_gcp.md"]:
+            self.assertIn(entry, gitignore)
+
+    def test_repo_has_no_pdf_or_private_token_pattern(self):
+        for pdf in ROOT.rglob("*.pdf"):
+            self.fail(f"El PDF no debe copiarse al repositorio: {pdf}")
+
+        token_pattern = re.compile(r"ghp_[A-Za-z0-9]{20,}")
+        for file in ROOT.rglob("*"):
+            if not file.is_file() or ".git" in file.parts:
+                continue
+            if file.suffix.lower() in {".png", ".jpg", ".jpeg", ".pdf", ".gif", ".zip"}:
+                continue
+            try:
+                content = file.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            self.assertIsNone(token_pattern.search(content), f"Token privado detectado en {file.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    unittest.main()
