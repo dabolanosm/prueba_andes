@@ -86,13 +86,7 @@ QUALIFY RANK() OVER (ORDER BY FacturacionTotal DESC) = 1;
 
 ## Modelo dimensional propuesto
 
-```mermaid
-flowchart LR
-    DC[DimCliente] --> FF[FactFactura]
-    DF[DimFecha] --> FF
-    DS[DimServicio] --> FF
-    DSE[DimSede] --> FF
-```
+![Modelo dimensional](../anexos/03-modelo-dimensional.png)
 
 ## Tablas hechas y dimensiones
 

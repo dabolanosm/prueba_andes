@@ -36,33 +36,7 @@ La solución utiliza un patrón batch para los 190.000 registros diarios informa
 
 ## Arquitectura propuesta
 
-```mermaid
-flowchart LR
-    S1[Sistema Comercial]
-    S2[Sistema de Facturación]
-    S3[Historia Clínica]
-    S4[CRM]
-    S5[Formularios Web]
-
-    S1 --> C[API o carga programada]
-    S2 --> C
-    S3 --> C
-    S4 --> C
-    S5 --> C
-
-    C --> GCS[(Cloud Storage<br/>Landing / Raw)]
-    GCS --> EV[Eventarc]
-    EV --> WF[Workflows]
-    WF --> JOB[Cloud Run Job]
-    JOB --> ST[(BigQuery Staging)]
-    ST --> CU[(BigQuery Curated)]
-    CU --> BM[Capas analíticas / marts]
-    BM --> BI[Looker / herramienta BI]
-    JOB --> QE[(Cuarentena)]
-
-    WF -. alternativa de escala .-> DF[Dataflow]
-    DF -. -> ST
-```
+![Arquitectura GCP](../anexos/01-arquitectura-gcp.png)
 
 ## Servicios GCP utilizados
 

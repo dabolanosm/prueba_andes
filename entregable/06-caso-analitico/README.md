@@ -24,13 +24,7 @@ Se diseñó un hecho administrativo para exámenes realizados y tres dimensiones
 
 ## Modelo de datos requerido
 
-```mermaid
-flowchart LR
-    DF[DimFecha] --> FX[FactExamenOcupacional]
-    DC[DimCliente] --> FX
-    DS[DimSede] --> FX
-    DT[DimTipoExamen opcional] --> FX
-```
+![Modelo del indicador ocupacional](../anexos/06-modelo-indicador.png)
 
 ### Tabla de hechos
 
@@ -91,12 +85,16 @@ WITH mensual AS (
 ),
 comparado AS (
   SELECT
-    *,
-    LAG(ExamenesRealizados) OVER (
-      PARTITION BY ClienteID, SedeID
-      ORDER BY Mes
-    ) AS ExamenesMesAnterior
-  FROM mensual
+    actual.*,
+    anterior.ExamenesRealizados AS ExamenesMesAnterior
+  FROM mensual AS actual
+  LEFT JOIN mensual AS anterior
+    ON anterior.ClienteID = actual.ClienteID
+   AND anterior.SedeID = actual.SedeID
+   AND anterior.Mes = FORMAT_DATE(
+      '%Y-%m',
+      DATE_SUB(PARSE_DATE('%Y-%m', actual.Mes), INTERVAL 1 MONTH)
+   )
 )
 SELECT
   ClienteID,

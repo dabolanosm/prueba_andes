@@ -26,6 +26,14 @@ Todos los diagramas solicitados o necesarios para comprender los ejercicios est�
 
 [Descargar prueba-tecnica-gcp.zip](prueba-tecnica-gcp.zip)
 
+## Ejecución demostrativa
+
+La entrega incluye código ejecutable para demostrar el comportamiento del pipeline de facturación:
+
+- [Código y instrucciones](codigo/README.md)
+- [Ejemplo Python](codigo/pipeline_facturacion.py)
+- [Consultas SQL](codigo/sql_clientes_facturacion.sql)
+
 ## Ejercicio 1 — Diseño de Arquitectura de Datos (20 puntos)
 
 **Situación:** cinco fuentes generan entre 5.000 y 100.000 registros diarios.

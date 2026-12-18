@@ -22,3 +22,5 @@ START.md
 continuation-checkpoints/
 checkpoint/
 *.log
+reportes-auditoria/
+*.pdf

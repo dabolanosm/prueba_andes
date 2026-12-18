@@ -33,20 +33,7 @@ Se diseñó un pipeline batch controlado por evento para recibir el archivo sin 
 
 ## Arquitectura propuesta
 
-```mermaid
-flowchart LR
-    SRC[Proveedor / Sistema] --> RAW[(Cloud Storage<br/>Landing / Raw)]
-    RAW --> EV[Eventarc]
-    EV --> WF[Workflows]
-    WF --> JOB[Cloud Run Job]
-    JOB --> VAL[Validación]
-    VAL --> ST[(BigQuery Staging)]
-    VAL --> QE[(Cuarentena)]
-    ST --> MERGE[MERGE por clave acordada]
-    MERGE --> CU[(BigQuery Curated)]
-    CU --> LOG[Cloud Logging]
-    CU --> MON[Cloud Monitoring]
-```
+![Pipeline de facturación](../anexos/02-pipeline-facturacion.png)
 
 ## Herramientas GCP utilizadas
 

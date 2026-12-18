@@ -5,6 +5,7 @@ import unittest
 import zipfile
 from PIL import Image
 from pathlib import Path
+import importlib.util
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ class DeliveryStructureTests(unittest.TestCase):
             "06-caso-analitico",
         ]
         self.assertEqual(
-            sorted(path.name for path in DELIVERY.iterdir() if path.is_dir() and path.name != "anexos"),
+            sorted(path.name for path in DELIVERY.iterdir() if path.is_dir() and path.name not in {"anexos", "codigo"}),
             sorted(expected),
         )
         for folder in expected:
@@ -60,6 +61,51 @@ class DeliveryStructureTests(unittest.TestCase):
 
 
 class SqlAndGrowthTests(unittest.TestCase):
+    def test_pipeline_normalizes_rejects_and_detects_duplicates(self):
+        module_path = DELIVERY / "codigo" / "pipeline_facturacion.py"
+        spec = importlib.util.spec_from_file_location("pipeline_facturacion", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        csv_text = """Fecha,Cliente,Servicio,Valor
+2026-01-10,Empresa A,Consulta,500000
+10/01/2026,Empresa A,Consulta,500000
+2026-01-11,Empresa B,Examen,-20
+2026-01-12,,Examen,100
+"""
+        result = module.process_csv(csv_text)
+        self.assertEqual(len(result["filas_validas"]), 1)
+        self.assertEqual(len(result["filas_rechazadas"]), 2)
+        self.assertEqual(len(result["duplicados"]), 1)
+
+    def test_pipeline_normalization_is_not_ambiguous_and_merges_are_idempotent(self):
+        module_path = DELIVERY / "codigo" / "pipeline_facturacion.py"
+        spec = importlib.util.spec_from_file_location("pipeline_facturacion", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with self.assertRaises(ValueError):
+            module.normalize_value("500.123")
+        self.assertEqual(module.normalize_value("500000"), "500000")
+        self.assertEqual(module.normalize_value("500,123"), "500.123")
+        with self.assertRaises(ValueError):
+            module.normalize_value("500.123,45")
+
+        accepted = [{
+            "fecha": "2026-01-10",
+            "cliente": "Empresa A",
+            "servicio": "Consulta",
+            "valor": "500000",
+        }]
+        first = module.merge_idempotente([], accepted)
+        second = module.merge_idempotente(first, accepted)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(second, first)
+
+        self.assertEqual(module.crecimiento_mensual(120, 100), 20)
+        self.assertIsNone(module.crecimiento_mensual(120, None))
+        self.assertIsNone(module.crecimiento_mensual(120, 0))
+
     def test_customer_totals_from_sample_rows(self):
         connection = sqlite3.connect(":memory:")
         connection.executescript(
@@ -139,6 +185,9 @@ class DownloadPackageTests(unittest.TestCase):
             expected = {
                 "entregable/README.md",
                 "entregable/anexos/README.md",
+                "entregable/codigo/README.md",
+                "entregable/codigo/pipeline_facturacion.py",
+                "entregable/codigo/sql_clientes_facturacion.sql",
                 "entregable/01-arquitectura/README.md",
                 "entregable/02-pipeline/README.md",
                 "entregable/03-sql-modelado/README.md",
