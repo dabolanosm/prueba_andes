@@ -1,58 +1,67 @@
 # Ejercicio 6 — Caso Analítico
 
+**Puntaje:** 10 puntos
+
 ## Situación
 
-La gerencia solicita:
+La Gerencia solicita el siguiente indicador:
 
 > "Número de exámenes ocupacionales realizados por cliente, sede y mes, incluyendo crecimiento respecto al periodo anterior."
 
 ## Actividades
 
-- Diseñar el modelo de datos requerido.
-- Identificar las tablas necesarias.
-- Definir reglas de negocio.
-- Explicar cómo automatizar la actualización diaria.
-- Indicar cómo garantizar la calidad del indicador.
+1. Diseñar el modelo de datos requerido.
+2. Identificar las tablas necesarias.
+3. Definir reglas de negocio.
+4. Explicar cómo automatizar la actualización diaria.
+5. Indicar cómo garantizar la calidad del indicador.
 
-## Modelo de datos
+**Anexo gráfico:** [Modelo del indicador ocupacional](../anexos/06-modelo-indicador.png)
+
+## Qué se hizo
+
+Se diseñó un hecho administrativo para exámenes realizados y tres dimensiones principales: fecha, cliente y sede. El modelo excluye diagnósticos y datos clínicos del indicador gerencial, separando el detalle sensible de las agregaciones.
+
+## Modelo de datos requerido
 
 ```mermaid
 flowchart LR
     DF[DimFecha] --> FX[FactExamenOcupacional]
     DC[DimCliente] --> FX
     DS[DimSede] --> FX
-    DT[DimTipoExamen - opcional] --> FX
+    DT[DimTipoExamen opcional] --> FX
 ```
 
-### Hecho
+### Tabla de hechos
 
-| Tabla | Grano | Contenido |
+| Tabla | Grano | Campos mínimos |
 |---|---|---|
-| `FactExamenOcupacional` | Una fila por examen efectivamente realizado | `ExamenID`, clave de fecha, cliente, sede y tipo de examen, estado y metadatos mínimos. |
+| `FactExamenOcupacional` | Una fila por examen efectivamente realizado | `ExamenID`, fecha efectiva, ClienteID, SedeID, TipoExamenID, estado |
 
-### Dimensiones
+### Tablas de dimensiones
 
 | Tabla | Uso |
 |---|---|
 | `DimFecha` | Mes, trimestre, año y fecha efectiva. |
-| `DimCliente` | Identificador y atributos comerciales autorizados. |
-| `DimSede` | Sede y atributos organizativos o geográficos. |
-| `DimTipoExamen` | Clasificación opcional si el análisis necesita tipos. |
+| `DimCliente` | Cliente autorizado y atributos comerciales. |
+| `DimSede` | Sede y atributos organizativos. |
+| `DimTipoExamen` | Clasificación opcional del examen. |
+
+El análisis gerencial no requiere nombres personales, diagnósticos ni resultados clínicos.
 
 ## Reglas de negocio
 
-1. Contar solo exámenes realizados/completados.
-2. Excluir cancelados, anulados, no asistidos y duplicados.
-3. Contar un solo registro por `ExamenID`.
-4. Si no existe `ExamenID`, acordar una clave estable con el sistema clínico.
-5. Usar la fecha efectiva de realización, no la fecha de creación de la cita.
-6. Definir una zona horaria única para agrupar por mes.
-7. Asignar cliente y sede vigentes en la fecha del examen.
-8. Comparar con el mes calendario anterior del mismo cliente y sede.
+1. Contar únicamente exámenes con estado `REALIZADO`.
+2. Excluir cancelados, anulados, no asistidos y registros repetidos.
+3. Contar una sola vez cada `ExamenID`.
+4. Si el sistema fuente no entrega `ExamenID`, acordar una clave estable antes de implementar.
+5. Agrupar por la fecha efectiva de realización, no por la fecha de creación de la cita.
+6. Utilizar una zona horaria única.
+7. Utilizar el cliente y la sede vigentes para la fecha del examen.
+8. Comparar el mes calendario actual con el mes inmediato anterior dentro de la misma combinación de cliente y sede.
+9. Mostrar `NULL` o “no aplica” si el mes anterior no existe o tiene cero exámenes.
 
-## Cálculo del indicador
-
-Conteo mensual:
+## Consulta de conteo mensual
 
 ```sql
 SELECT
@@ -65,7 +74,9 @@ WHERE Estado = 'REALIZADO'
 GROUP BY ClienteID, SedeID, Mes;
 ```
 
-Crecimiento respecto al periodo anterior:
+Corrección de nombre del ejemplo: el nombre real del dataset debe validarse con la tabla implementada.
+
+## Consulta de crecimiento
 
 ```sql
 WITH mensual AS (
@@ -94,48 +105,34 @@ SELECT
   ExamenesRealizados,
   ExamenesMesAnterior,
   CASE
-    WHEN ExamenesMesAnterior IS NULL OR ExamenesMesAnterior = 0 THEN NULL
-    ELSE 100 * (ExamenesRealizados - ExamenesMesAnterior) / ExamenesMesAnterior
+    WHEN ExamenesMesAnterior IS NULL OR ExamenesMesAnterior = 0
+      THEN NULL
+    ELSE
+      100 * (ExamenesRealizados - ExamenesMesAnterior)
+        / ExamenesMesAnterior
   END AS CrecimientoPorcentual
 FROM comparado;
 ```
 
-Si el mes anterior no existe o tiene cero exámenes, el porcentaje es `NULL` o “no aplica”. Se muestran ambos conteos para no ocultar el dato. No se divide por cero.
-
 ## Automatización diaria
 
-1. Capturar cambios o lotes diarios de exámenes.
-2. Validar estado, ID, fecha, cliente y sede.
-3. Cargar de forma incremental e idempotente.
-4. Reprocesar una ventana acordada para eventos tardíos y correcciones.
-5. Recalcular los meses afectados.
-6. Ejecutar pruebas de calidad.
-7. Publicar los agregados a gerencia.
+1. Cloud Storage o API recibe el lote diario de exámenes.
+2. Eventarc o Scheduler inicia el proceso.
+3. Se valida estado, `ExamenID`, fecha, cliente y sede.
+4. Se carga incrementalmente por una clave idempotente.
+5. Se conserva una ventana de reproceso para cambios tardíos.
+6. Los registros corregidos recalculan los meses afectados.
+7. Se ejecutan controles de calidad.
+8. Los agregados se actualizan y quedan disponibles para BI.
 
 ## Calidad del indicador
 
-- Comprobación de ID único.
-- Comprobación de estados permitidos.
-- Comprobación de fechas.
-- Comprobación de llaves de cliente y sede.
-- Reconciliación con el sistema fuente.
-- Conteos por lote.
-- Cálculo explícito del mes anterior.
-- Validación de datos faltantes.
-
-## Privacidad
-
-El indicador administrativo no necesita diagnósticos, notas clínicas ni identificadores personales. Mantener el detalle clínico separado y limitar a roles autorizados. El tablero gerencial debe mostrar conteos agregados.
-
-## Criterios de aceptación
-
-- El conteo incluye solo exámenes realizados.
-- Una fila duplicada no cuenta dos veces.
-- Mes y zona horaria están definidos.
-- Crecimiento compara meses y dimensiones correctas.
-- Mes anterior cero o ausente no produce división por cero.
-- Correcciones tardías actualizan los meses afectados.
-
-## Sustentación corta
-
-> Definiría el hecho como un examen realizado, no como una cita. Contaría por `ExamenID`, separaría cliente y sede por dimensiones y usaría la fecha efectiva. Compararía con el mes anterior por cliente y sede. Si el mes anterior no existe o vale cero, mostraría `NULL` y los conteos, no un porcentaje falso.
+- Comprobar unicidad de `ExamenID`.
+- Comprobar estados permitidos.
+- Comprobar fechas válidas.
+- Comprobar existencia de cliente y sede.
+- Conciliar conteos diarios con el sistema fuente.
+- Comprobar variaciones anormales contra periodos históricos.
+- Verificar que el mes anterior corresponda a la misma dimensión.
+- Impedir división por cero.
+- Registrar origen y hora de actualización.

@@ -13,6 +13,7 @@ Las pruebas verifican estructura y consistencia. No hacen una aprobación autom�
 - No hay patrones visibles de token privado ni credenciales.
 - Existe un ZIP descargable que contiene únicamente el índice y las seis soluciones.
 - El ZIP no contiene PDF, scripts, contexto ni patrones de token.
+- Cada anexo solicitado tiene una imagen PNG real y legible.
 
 ## Ejecutar
 

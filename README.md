@@ -15,6 +15,8 @@ Primero revisa este README para tener una visión completa. Después entra a la 
 
 La carpeta completa y lista para descargar estará en [entregable/README.md](entregable/README.md).
 
+Los anexos visuales están reunidos en [entregable/anexos/README.md](entregable/anexos/README.md). Incluyen la arquitectura GCP, el pipeline de facturación, el modelo dimensional, la estrategia de BigQuery, el flujo CI/CD y el modelo del indicador ocupacional.
+
 ## Respuestas completas
 
 ### Ejercicio 1 — Diseño de Arquitectura de Datos

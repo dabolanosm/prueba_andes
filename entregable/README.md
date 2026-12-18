@@ -11,6 +11,17 @@ Este documento reúne la portada, el índice y las respuestas resumidas en el mi
 5. [Ejercicio 5 — Automatización y DevOps](#ejercicio-5--automatización-y-devops-de-datos-10-puntos)
 6. [Ejercicio 6 — Caso Analítico](#ejercicio-6--caso-analítico-10-puntos)
 
+## Anexos gráficos
+
+Todos los diagramas solicitados o necesarios para comprender los ejercicios están disponibles en [anexos/README.md](anexos/README.md):
+
+- [Arquitectura GCP](anexos/01-arquitectura-gcp.png)
+- [Pipeline de facturación](anexos/02-pipeline-facturacion.png)
+- [Modelo dimensional](anexos/03-modelo-dimensional.png)
+- [Optimización en BigQuery](anexos/04-estrategia-bigquery.png)
+- [CI/CD de datos](anexos/05-cicd-datos.png)
+- [Modelo del indicador ocupacional](anexos/06-modelo-indicador.png)
+
 ## Paquete descargable
 
 [Descargar prueba-tecnica-gcp.zip](prueba-tecnica-gcp.zip)

@@ -1,8 +1,10 @@
 # Ejercicio 1 — Diseño de Arquitectura de Datos
 
+**Puntaje:** 20 puntos
+
 ## Situación
 
-Diariamente se generan:
+La organización recibe información de cinco fuentes que actualmente descargan y consolidan manualmente. El volumen diario informado fue el siguiente:
 
 | Fuente | Volumen diario |
 |---|---:|
@@ -15,113 +17,129 @@ Diariamente se generan:
 
 ## Actividades
 
-- Diseñar una arquitectura de datos en GCP para centralizar la información.
-- Indicar qué servicios utilizaría.
-- Explicar el flujo desde la captura hasta la capa analítica.
-- Garantizar escalabilidad, seguridad, disponibilidad y gobierno de datos.
+1. Diseñar una arquitectura de datos en GCP para centralizar la información.
+2. Indicar qué servicios se utilizarían.
+3. Explicar el flujo desde la captura hasta la capa analítica.
+4. Describir cómo se garantizarían escalabilidad, seguridad, disponibilidad y gobierno de datos.
 
-## Entregable
+## Entregable solicitado
 
 Diagrama de arquitectura y explicación técnica.
+
+**Anexo gráfico:** [Arquitectura de datos en GCP](../anexos/01-arquitectura-gcp.png)
+
+## Qué se hizo
+
+Se diseñó una plataforma analítica que separa recepción, transformación y consumo. Esta separación permite que cada fuente llegue con su frecuencia propia, que el dato original se conserve como evidencia y que las transformaciones no dependan de la herramienta utilizada por cada área.
+
+La solución utiliza un patrón batch para los 190.000 registros diarios informados. Los servicios de streaming o CDC quedan definidos como opciones de ampliación, no como componentes obligatorios sin una necesidad real.
 
 ## Arquitectura propuesta
 
 ```mermaid
 flowchart LR
-    C[Sistema Comercial]
-    F[Sistema de Facturación]
-    H[Historia Clínica Ocupacional]
-    R[CRM]
-    W[Formularios Web]
+    S1[Sistema Comercial]
+    S2[Sistema de Facturación]
+    S3[Historia Clínica]
+    S4[CRM]
+    S5[Formularios Web]
 
-    C --> I[Carga batch / API]
-    F --> I
-    H --> I
-    R --> I
-    W --> I
+    S1 --> C[API o carga programada]
+    S2 --> C
+    S3 --> C
+    S4 --> C
+    S5 --> C
 
-    I --> GCS[(Cloud Storage<br/>Landing / Raw)]
-    GCS --> EV[Eventarc + Workflows]
-    EV --> CR[Cloud Run Job]
-    EV -. Solo si lo exige la escala .-> DF[Dataflow]
-    CR --> ST[(BigQuery<br/>Staging)]
-    DF --> ST
-    ST --> CU[(BigQuery<br/>Curated)]
-    CU --> BI[Looker / Herramienta BI]
-    CR --> QE[(Cuarentena de errores)]
+    C --> GCS[(Cloud Storage<br/>Landing / Raw)]
+    GCS --> EV[Eventarc]
+    EV --> WF[Workflows]
+    WF --> JOB[Cloud Run Job]
+    JOB --> ST[(BigQuery Staging)]
+    ST --> CU[(BigQuery Curated)]
+    CU --> BM[Capas analíticas / marts]
+    BM --> BI[Looker / herramienta BI]
+    JOB --> QE[(Cuarentena)]
+
+    WF -. alternativa de escala .-> DF[Dataflow]
+    DF -. -> ST
 ```
 
-## Servicios utilizados
+## Servicios GCP utilizados
 
-| Capa | Servicio GCP | Para qué se usa |
+| Capa | Servicio | Función dentro de la solución |
 |---|---|---|
-| Captura | Cloud Storage, API o carga programada | Recibir archivos y centralizar el dato original. |
-| Orquestación | Eventarc, Workflows y Cloud Scheduler | Detectar llegadas, ordenar pasos y avisar si falta un archivo. |
-| Transformación batch | Cloud Run Job | Validar y convertir lotes sencillos sin mantener un clúster permanente. |
-| Streaming o escala grande | Pub/Sub y Dataflow | Solo si una fuente exige eventos continuos o un volumen/transformación que batch no resuelve. |
-| Cambio de base de datos | Datastream | CDC opcional para fuentes relacionales que necesitan menor latencia. |
-| Almacenamiento analítico | BigQuery | Conservar staging, tablas limpias, hechos, dimensiones y marts. |
-| Gobierno | Dataplex, IAM y Cloud Audit Logs | Catálogo, propietarios, clasificación, acceso y trazabilidad. |
-| Operación | Cloud Logging y Cloud Monitoring | Logs, métricas y alertas. |
+| Captura batch | Cloud Storage y carga API/programada | Recibe archivos y mantiene el dato original en `landing/raw`. |
+| Orquestación | Eventarc, Cloud Scheduler y Workflows | Detecta llegadas, ejecuta pasos en orden y controla archivos faltantes o tardíos. |
+| Procesamiento batch | Cloud Run Job | Ejecuta validaciones y transformaciones sin administrar servidores permanentes. |
+| Streaming opcional | Pub/Sub y Dataflow | Atiende eventos continuos o transformaciones distribuidas que el batch no pueda resolver. |
+| Replicación opcional | Datastream | Replica cambios de bases relacionales cuando se requiera menor latencia. |
+| Analítica | BigQuery | Mantiene staging, datos conformados, hechos, dimensiones y agregados. |
+| Consumo | Looker o herramienta BI autorizada | Publica indicadores y permite explorar la información. |
+| Gobierno | Dataplex, IAM y Cloud Audit Logs | Administra catálogo, políticas, propietarios, clasificación y auditoría. |
+| Operación | Cloud Logging y Cloud Monitoring | Conserva trazas, métricas, alertas y estados de ejecución. |
 
-Cloud Composer no sería la opción inicial. Sería útil si aparecen muchos DAGs, dependencias complejas o calendarios operativos que no puede resolver una orquestación sencilla.
+Cloud Composer se evaluaría cuando existan dependencias complejas o muchos procesos con calendarios avanzados. No se seleccionó como componente inicial porque los lotes descritos pueden coordinarse con servicios administrados más simples.
 
-## Flujo desde la captura hasta la analítica
+## Flujo desde la captura hasta la capa analítica
 
-1. La fuente entrega un archivo o llamada API.
-2. El objeto original entra a Cloud Storage en una zona `landing/raw`.
-3. Se guardan fecha de llegada, fuente, lote, esquema y checksum.
-4. Eventarc detecta el objeto y Workflows ejecuta el proceso.
-5. Cloud Run Job valida estructura y datos.
-6. Las filas válidas pasan a BigQuery staging.
-7. Las filas inválidas van a cuarentena con motivo y referencia al lote.
-8. Las transformaciones conformadas pasan a BigQuery curated.
-9. Las vistas, hechos y dimensiones alimentan Looker o la herramienta BI autorizada.
+1. Cada fuente entrega su archivo o respuesta API en una ruta identificada por fuente y fecha.
+2. Cloud Storage conserva el objeto original en `landing/raw`.
+3. La carga registra origen, fecha de recepción, checksum, esquema esperado y número de lote.
+4. Eventarc detecta la llegada y Workflows inicia el proceso correspondiente.
+5. Cloud Run Job valida nombre, formato, estructura, tipos y reglas de calidad.
+6. Las filas aprobadas se cargan en BigQuery staging.
+7. Las filas rechazadas se envían a una tabla o zona de cuarentena con motivo, lote y ubicación del dato.
+8. Las transformaciones conforman llaves, tipos, fechas y modelos del dominio.
+9. Los datos conformados pasan a BigQuery curated.
+10. Hechos, dimensiones y vistas crean los marts que consume Looker o la herramienta BI.
 
-## Escalabilidad
+## Cómo se garantiza la escalabilidad
 
-- Separar almacenamiento de cómputo.
-- Procesar por lotes incrementales.
-- Usar jobs administrados y escalables.
-- Particionar o clusterizar tablas solo según patrones reales.
-- Incorporar Dataflow o Pub/Sub solo cuando exista latencia, volumen o complejidad demostrada.
+- El almacenamiento se mantiene desacoplado del cómputo.
+- Los procesos se particionan por lote y por fecha.
+- Cloud Run Job y BigQuery permiten crecimiento sin aprovisionar clústeres permanentes.
+- Las cargas son incrementales para no volver a procesar todo el historial.
+- Se usa particionamiento y clustering solo después de revisar filtros y consultas reales.
+- Pub/Sub y Dataflow se habilitan únicamente si una fuente exige eventos continuos o una escala que exceda el procesamiento batch.
 
-## Seguridad
+## Cómo se garantiza la seguridad
 
-- Aplicar IAM de mínimo privilegio por proyecto, dataset y servicio.
-- Usar identidades de servicio distintas por función.
-- Guardar secretos en Secret Manager, no en código o archivos compartidos.
-- Cifrar los datos en tránsito y en reposo.
-- Clasificar desde la ingesta y restringir el detalle clínico.
-- Registrar auditoría y evaluar CMEK o perímetros de servicio según regulación y política.
+- IAM aplica el principio de mínimo privilegio sobre proyectos, datasets y objetos.
+- Cada job utiliza una identidad de servicio propia y no una cuenta humana.
+- Secret Manager conserva credenciales y configuraciones sensibles.
+- Los datos se cifran en tránsito y en reposo.
+- Dataplex o IAM clasifican las fuentes y restringen información sensible.
+- Los datos de Historia Clínica Ocupacional se separan del resto y solo están disponibles para roles autorizados.
+- Cloud Audit Logs mantiene registros de acceso y administración.
+- CMEK y perímetros de servicio se evaluarían si las políticas del cliente o el cumplimiento regulatorio lo exigen.
 
-## Disponibilidad
+## Cómo se garantiza la disponibilidad
 
-- Conservar los archivos raw para repetir cargas.
-- Hacer reintentos limitados y idempotentes.
-- Separar fallos transitorios de datos inválidos.
-- Definir región, redundancia, RPO y RTO con la organización.
-- Alertar por archivos faltantes, fallos repetidos y retrasos.
-- Probar la recuperación antes de poner el servicio en producción.
+- Cloud Storage conserva el archivo original para repetir cargas.
+- Los jobs aplican reintentos limitados y espera creciente.
+- Los errores transitorios se diferencian de datos inválidos.
+- Los procesos son idempotentes: repetir un lote no duplica registros.
+- Se registran RPO y RTO acordados con la organización.
+- Se implementan alertas por archivo faltante, retraso, error repetido y variación inesperada.
+- Las cargas críticas se someten a pruebas de recuperación y reproceso.
 
-## Gobierno de datos
+## Cómo se garantiza el gobierno de datos
 
-- Definir propietario y custodio por conjunto de datos.
-- Mantener catálogo y glosario de negocios.
-- Registrar esquemas, contratos, linaje y clasificación.
-- Aplicar políticas de retención y acceso.
-- Exponer al tablero ejecutivo solo campos y agregados autorizados.
-- Mantener trazabilidad desde la fuente hasta el reporte.
+- Cada conjunto de datos tiene propietario, custodio y política de acceso.
+- Dataplex mantiene catálogo, clasificación y linaje.
+- Los esquemas y contratos de datos se versionan.
+- Se documentan definiciones de negocio y reglas de calidad.
+- Se establecen tiempos de retención y eliminación.
+- Los indicadores utilizan agregados autorizados y no exponen datos clínicos innecesarios.
+- Se puede rastrear desde el tablero hasta el lote fuente y el registro original.
 
-## Supuestos que deben confirmarse
+## Supuestos que deben confirmar implementación
 
-- Formato y frecuencia real de cada fuente.
 - Región y residencia de datos.
+- Frecuencia real y mecanismo de entrega por fuente.
 - SLA, RPO y RTO.
-- Regla de retención.
-- Aplicación de regulatorias de salud y privacidad.
-- Herramienta BI que consume BigQuery.
+- Políticas de conservación y eliminación.
+- Mapeo de usuarios y grupos.
+- Herramienta de BI.
+- Normativa aplicable a información clínica.
 
-## Sustentación corta
-
-> La plataforma separa recepción, validación, almacenamiento y consumo. Cloud Storage conserva la evidencia original. BigQuery separa dato limpio de dato analítico. Los servicios pequeños resuelven batch. Streaming, CDC o herramientas grandes entran solo si una fuente exige menor latencia o mayor escala.
